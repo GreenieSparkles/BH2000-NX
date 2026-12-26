@@ -1,0 +1,41 @@
+# Build outputs
+build/
+build_poc/
+release/
+*.o
+*.a
+*.elf
+*.nro
+*.nacp
+*.nsp
+*.kip
+
+# Game data and local test packages (never commit)
+poc_package/
+data/
+game-data/
+*.pcx
+*.tmap8
+*.rmap8
+*.tmap32
+*.hmap
+*.clut
+*.RGB
+*.spr
+*.pal
+*.xm
+*.wav
+*.3D
+Level_*
+
+# Generated previews / probes
+__pycache__/
+*.pyc
+tools/poc_preview/
+tools/model_probe.txt
+tools/tree_inventory.txt
+
+# OS / editor
+.DS_Store
+Thumbs.db
+*.log
