@@ -37,13 +37,25 @@ Not yet implemented:
 
 See [docs/PORT_STATUS.md](docs/PORT_STATUS.md) for details.
 
-## Demo (3D test demo)
+## Screenshots
 
-https://github.com/GreenieSparkles/BH2000-NX/blob/main/docs/media/bh2000-nx-3d-demo-2026-12-26.mp4
+Real Switch capture from the 3D test demo (2026-12-26):
 
-A short capture of the 3D test demo (2026-12-26): the reimplemented BH2000 3D scene running on a Nintendo Switch.
+![BH2000-NX — main menu](docs/media/screenshot-01-menu.png)
 
-[Download / watch the demo video](docs/media/bh2000-nx-3d-demo-2026-12-26.mp4)
+![BH2000-NX — LEVEL 00 briefing](docs/media/screenshot-02-level00.png)
+
+![BH2000-NX — 3D gameplay](docs/media/screenshot-03-gameplay.png)
+
+![BH2000-NX — 3D gameplay with score](docs/media/screenshot-04-gameplay-score.png)
+
+## Demo video
+
+[![BH2000-NX 3D test demo video](docs/media/screenshot-03-gameplay.png)](docs/media/bh2000-nx-3d-demo-2026-12-26.mp4)
+
+A 30-second capture of the 3D test demo (2026-12-26): the reimplemented BH2000 3D scene running on a Nintendo Switch.
+
+[Watch / download the demo video (mp4, ~18 MB)](docs/media/bh2000-nx-3d-demo-2026-12-26.mp4)
 
 ## Controls
 
