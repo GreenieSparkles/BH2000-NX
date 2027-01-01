@@ -2,8 +2,12 @@
 #include <algorithm>
 #include <cctype>
 #include <cstdio>
+#if defined(_WIN32)
+#include <filesystem>
+#else
 #include <dirent.h>
 #include <sys/stat.h>
+#endif
 #include <unordered_map>
 
 namespace bh2::fs {
@@ -24,6 +28,17 @@ static std::string Normalize(const std::string& s) {
 }
 
 static void ScanDir(const std::string& absDir, const std::string& relPrefix) {
+#if defined(_WIN32)
+    (void)relPrefix;
+    std::error_code ec;
+    for (auto it = std::filesystem::recursive_directory_iterator(absDir, ec);
+         !ec && it != std::filesystem::recursive_directory_iterator(); it.increment(ec)) {
+        if (!it->is_regular_file(ec) || ec) continue;
+        const auto rel = std::filesystem::relative(it->path(), absDir, ec);
+        if (ec) continue;
+        g_index[Normalize(rel.generic_string())] = it->path().generic_string();
+    }
+#else
     DIR* dir = opendir(absDir.c_str());
     if (!dir) return;
     struct dirent* ent;
@@ -42,6 +57,7 @@ static void ScanDir(const std::string& absDir, const std::string& relPrefix) {
         }
     }
     closedir(dir);
+#endif
 }
 
 void Init(const std::string& dataRoot) {

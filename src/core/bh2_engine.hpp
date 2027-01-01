@@ -167,7 +167,10 @@ public:
     static constexpr int CROSSHAIR = 535;
     static constexpr int OBJECTFREE = 536;
     static constexpr int OBJECTCOUNT = 650;
-    static constexpr int TEXTURECOUNT = 240;
+    // BH2002 uses texture slots 0..239. BH2000's Beachhead.3D texture table
+    // aliases all the way up to 483, so the shared engine table must cover
+    // both address spaces.
+    static constexpr int TEXTURECOUNT = 512;
     static constexpr int SHAPECOUNT = 10;
     static constexpr float GRAVITY1 = 1.0f;
     static constexpr float GRAVITY2 = 0.16f;
@@ -385,7 +388,7 @@ public:
     std::array<int, 10> SBlood{};
     std::array<ObjectInfo, 650> Object{};
     std::array<ExtraInfo, 650> Extra{};
-    std::array<TextureInfo, 240> Texture{};
+    std::array<TextureInfo, TEXTURECOUNT> Texture{};
     std::array<DropInfo, 8> drop{};
     std::array<ParticleInfo, 4> Flare{};
     std::array<ParticleInfo, 80> Tracer{};
@@ -427,6 +430,57 @@ public:
 
     // Public flags / properties
     bool RenderEnabled = true;
+    // True after the BH2000 beachhead/Beachhead.3D compatibility reader ran.
+    // Some BH2002 defaults (camera heading, object ranges) differ for BH2000.
+    bool Bh2000Assets = false;
+    // Transitional BH2000 rendering preview: camera + static scene only.
+    // BH2002's VehicleManager/WeaponsManager still use BH2002 object ranges,
+    // so letting them run on BH2000 data moves the wrong objects (floating
+    // vehicles). Until those managers are migrated, preview mode restores
+    // the static environment objects and leaves the dynamic units hidden.
+    bool Bh2000StaticPreview = false;
+    bool Bh2000PreviewSaved = false;
+    std::array<ObjectInfo, 256> Bh2000PreviewObjects{};
+    int Bh2000PreviewWeapon = 0; // 0 = LeftGun/RightGun MG mount, 1 = Canon mount
+    int Bh2000PreviewCooldown = 0;
+    int Bh2000PreviewFlash = 0;
+    unsigned Bh2000PreviewShots = 0;
+    struct Bh2000PreviewUnit {
+        int type = 0;
+        int slot = -1;
+        int group = 0;
+        float x = 0.0f, y = 0.0f, z = -6000.0f;
+        float speed = 0.0f;
+        float centerY = 0.0f;
+        float halfW = 100.0f;
+        float halfH = 100.0f;
+        bool escapeAir = false;
+        int delayTicks = 0;
+        int hp = 1;
+        float yawDeg = 0.0f;
+        float extraA0 = 0.0f;
+        float rampAngle = 0.0f;
+        int mode = 0;
+        bool armed = false;
+        bool spawned = false;
+        bool active = false;
+        bool destroyed = false;
+        bool escaped = false;
+    };
+    std::vector<Bh2000PreviewUnit> Bh2000PreviewUnits;
+    int Bh2000PreviewElapsedTicks = 0;
+    int Bh2000PreviewTimeLeftMs = 120000;
+    int Bh2000PreviewTotal = 0;
+    int Bh2000PreviewKills = 0;
+    int Bh2000PreviewEscaped = 0;
+    int Bh2000PreviewScore = 0;
+    int Bh2000PreviewMaxDelayTicks = 0;
+    bool Bh2000PreviewVictory = false;
+    void InitBh2000PreviewGame();
+    void ResetBh2000PreviewGame();
+    void UpdateBh2000PreviewGame();
+    void ApplyBh2000PreviewUnits();
+    void ResolveBh2000PreviewShot();
     bool Paused = false;
     bool Running = true;
     bool DirectMouseAim = false;
@@ -549,6 +603,9 @@ private:
     void ReadShapes();
     void ResetObjectRecord(int number);
     void Read3D();
+    // Dedicated reader for BH2000's line-oriented Beachhead.3D. It fills the
+    // same scratch `mem` polygon stream that Render() consumes.
+    void ReadBh2000Geometry(const std::vector<uint8_t>& bytes);
     void ReadLevel();
     void resetviewmatrix();
     void setviewmatrix();

@@ -79,7 +79,26 @@ static bool ReadGroup(const std::string& type, const std::string& level, int& fi
     if (type == "BOMBER") { first = 133; count = 9;  return true; }
     if (type == "COBRA")  { first = 142; count = (level == "Level_79") ? 13 : 12; return true; }
     if (type == "CH53")   { first = 178; count = 8;  return true; }
-    if (type == "C130")   { first = 210; count = 8;  return true; }
+    // NOTE: BH2002 and BH2000 both spell this group "C130" but use different
+    // slots. This project loads BH2000 levels, so the BH2000 entry (207) below
+    // is authoritative; keeping the old BH2002 branch here shadowed it.
+    // BH2000 object table, recovered from Beachhead16.exe at 0x425E3A..0x425F6E
+    // (the reads of Barge/Tank/Turret/TMount/TGun/APC/ARamp/Bomber/Jet/
+    // Helicopter1/Helicopter2/C130 into [ebp-48] and ObjectInc increments).
+    // Counts are the slot spans up to the next BH2000 object group. Only the
+    // eight names below occur as "Object <name>" in the 61 shipped levels.
+    if (type == "Barge")        { first = 11;  count = 12; return true; }
+    if (type == "Tank")         { first = 37;  count = 6;  return true; }
+    if (type == "Turret")       { first = 43;  count = 6;  return true; }
+    if (type == "TMount")       { first = 49;  count = 6;  return true; }
+    if (type == "TGun")         { first = 55;  count = 6;  return true; }
+    if (type == "APC")          { first = 61;  count = 6;  return true; }
+    if (type == "ARamp")        { first = 67;  count = 6;  return true; }
+    if (type == "Bomber")       { first = 73;  count = 3;  return true; }
+    if (type == "Jet")          { first = 76;  count = 12; return true; }
+    if (type == "Helicopter1")  { first = 88;  count = 6;  return true; }
+    if (type == "Helicopter2")  { first = 106; count = 3;  return true; }
+    if (type == "C130")         { first = 207; count = 1;  return true; }
     return false;
 }
 
@@ -160,11 +179,21 @@ bool ParseLevelFile(const std::string& name, const std::vector<uint8_t>& bytes,
             }
         } else if (cmd == "Ammo") {
             hasAmmo = true;
+            // BH2002 uses 4 values; BH2000 uses 3 (bullets, shells, missiles).
+            // Peek at the 4th token: if it is not an integer, this is BH2000.
             argc = 4;
+            if (pos + 3 < tokens.size()) {
+                char* ep = nullptr;
+                std::strtol(tokens[pos + 3].c_str(), &ep, 10);
+                if (!ep || *ep != '\0') argc = 3;
+            } else {
+                argc = 3;
+            }
         } else if (cmd == "Aggression") {
             hasAggr = true;
             argc = 4;
-        } else if (cmd == "troops" || cmd == "pasess" || cmd == "troops3" || cmd == "troops4" || cmd == "troops5") {
+        } else if (cmd == "troops" || cmd == "pasess" || cmd == "troops3" || cmd == "troops4" || cmd == "troops5" ||
+                   cmd == "Time" || cmd == "Artillery" || cmd == "Visible" || cmd == "Revive") {
             argc = 1;
         } else if (cmd == "Far" || cmd == "far" || cmd == "AltGun" || cmd == "Spotlight" ||
                    cmd == "alternate" || cmd == "Crosshair" || cmd == "North" || cmd == "South" ||
@@ -176,6 +205,17 @@ bool ParseLevelFile(const std::string& name, const std::vector<uint8_t>& bytes,
             return false;
         }
 
+        // BH2000 Level_14 has a bare "Visible" line (missing value).  Treat
+        // it as Visible 0 rather than eating the next command token.
+        if (cmd == "Visible") {
+            bool numeric = false;
+            if (pos < tokens.size()) {
+                char* ep = nullptr;
+                std::strtol(tokens[pos].c_str(), &ep, 10);
+                numeric = (ep && *ep == '\0');
+            }
+            if (!numeric) argc = 0;
+        }
         LevelCommand lc;
         lc.name = cmd;
         lc.args.resize(argc, 0);
@@ -186,6 +226,9 @@ bool ParseLevelFile(const std::string& name, const std::vector<uint8_t>& bytes,
             if (!endp || *endp != '\0') { error = cmd + " invalid int."; return false; }
             lc.args[a] = static_cast<int>(val);
         }
+        // Bh2Engine::ReadLevel currently indexes array[3] for Ammo.  Keep the
+        // migrated BH2000 three-value command structurally consumable (0 flares).
+        if (cmd == "Ammo" && lc.args.size() == 3) lc.args.push_back(0);
         out.push_back(std::move(lc));
     }
 

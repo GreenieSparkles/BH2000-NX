@@ -40,6 +40,8 @@ std::string Bh2Engine::LevelFileName(int lvl) {
 
 bool Bh2Engine::ReadFile(const std::string& name, std::vector<uint8_t>& out) {
     if (bh2::fs::ReadAllBytes("BH2Game/" + name, out)) return true;
+    // BH2000's resources live under beachhead/ rather than BH2Game/.
+    if (bh2::fs::ReadAllBytes("beachhead/" + name, out)) return true;
     LoadDiagnostics.push_back("Missing file: " + name);
     return false;
 }
@@ -476,6 +478,7 @@ void Bh2Engine::LoadLevelCommands(const std::string& name, std::vector<LevelComm
     std::string err;
     if (ReadFile(name, bytes) && ParseLevelFile(name, bytes, out, err)) return;
     if (bh2::fs::ReadAllBytes("loc/original_levels/" + name, bytes) && ParseLevelFile(name, bytes, out, err)) return;
+    if (bh2::fs::ReadAllBytes("beachhead/" + name, bytes) && ParseLevelFile(name, bytes, out, err)) return;
     if (name != "Level_99" && ReadFile("Level_99", bytes)) {
         ParseLevelFile("Level_99", bytes, out, err);
     }
@@ -483,6 +486,10 @@ void Bh2Engine::LoadLevelCommands(const std::string& name, std::vector<LevelComm
 
 Bh2Engine::Bh2Engine(const Bh2StartSettings& settings, uint32_t seed)
     : randomState(seed ? seed : 1u) {
+    // Select the resource dialect before ReadIn/ReadLevel: BH2000 numbers
+    // its first mission Level_00 (0-based), while BH2002 starts at Level_01.
+    Bh2000Assets = bh2::fs::Exists("beachhead/Beachhead.3D") &&
+                   !bh2::fs::Exists("BH2Game/Geometry.3D");
     texturemem.resize(4194304, 0);
     buckets.resize(8192);
     ReadIn(settings);
@@ -1900,6 +1907,18 @@ void Bh2Engine::Read3D()
         }
         std::vector<uint8_t> _geoBytes;
         ReadFile("Geometry.3D", _geoBytes);
+        if (_geoBytes.empty()) {
+            // BH2000 uses beachhead/Beachhead.3D with its own text format
+            // (PolyType variants, Texture commands, 5-field textured
+            // vertices). Read it with the dedicated compatibility reader
+            // instead of feeding it to the BH2002 token switch.
+            std::vector<uint8_t> bh2000Geo;
+            if (bh2::fs::ReadAllBytes("beachhead/Beachhead.3D", bh2000Geo) && !bh2000Geo.empty()) {
+                Bh2000Assets = true;
+                ReadBh2000Geometry(bh2000Geo);
+                return;
+            }
+        }
         Bh2Scanner bh2Scanner(_geoBytes);
         do
         {
@@ -2424,7 +2443,7 @@ void Bh2Engine::Read3D()
                 int count = value12 * value13 * (value11 / 8);
                 LoadInto(text3, 0, count);
                 int txtrsurf = AddSurface(text3, value12, value13, 0, text == "ColorKeyed", 0);
-                if (value10 >= 0 && value10 < 240)
+                if (value10 >= 0 && value10 < TEXTURECOUNT)
                 {
                     Texture[value10].txtrsurf = txtrsurf;
                 }
@@ -2580,7 +2599,10 @@ void Bh2Engine::ReadLevel()
         }
         altgun1 = 0;
         altgun2 = 0;
-        cameray = 180.0f;
+        // BH2002 levels start facing +Z (yaw 180). BH2000's beach camera
+        // faces out to sea along -Z, with the barge/terrain geometry authored
+        // on that side of the origin.
+        cameray = Bh2000Assets ? 0.0f : 180.0f;
         for (int i = 0; i < 8; i++)
         {
             DropInfo& obj4 = drop[i];
@@ -3091,7 +3113,7 @@ void Bh2Engine::ApplyTexture(int texnums, int type)
         {
             rsTexNums = texnums;
             int num = (texnums >> 16) & 0xFFFF;
-            rsSurface = ((num < 240) ? Texture[num].txtrsurf : 0);
+            rsSurface = ((num < TEXTURECOUNT) ? Texture[num].txtrsurf : 0);
         }
         if (type != rsType && type >= 1 && type <= 5)
         {
@@ -3123,7 +3145,10 @@ int Bh2Engine::BoundTest(const ObjectInfo& o, int p, int sides)
             float num9 = 0.0f - (f * o.Mat2 + f2 * o.Mat5 + f3 * o.Mat8 + o.Mat11);
             float num10 = 0.0f - (f * o.Mat3 + f2 * o.Mat6 + f3 * o.Mat9 + o.Mat12);
             int num11 = RoundInt(num10);
-            if (num11 >= 32700)
+            // BH2002's software pipeline clipped at 32700. BH2000 places
+            // Barges at Z around -85000..-89129 in its original world units.
+            const int depthLimit = Bh2000Assets ? 120000 : 32700;
+            if (num11 >= depthLimit)
             {
                 return -1;
             }
@@ -11183,6 +11208,124 @@ void Bh2Engine::Frame(const Bh2FrameInput& input)
             return;
         }
         FrameNumber++;
+        if (Bh2000Assets && Bh2000StaticPreview)
+        {
+            // Transitional preview until the BH2000 vehicle/weapon managers
+            // are migrated: do not run BH2002 gameplay logic on BH2000 slots.
+            // Apply camera input only and draw the static environment
+            // (Sky 0, NewTerrain 1..6, MyBunker 7) plus the original BH2000
+            // first-person gun assembly (8/9/10 or 142/143).
+            if (!Bh2000PreviewSaved)
+            {
+                for (int i = 0; i < static_cast<int>(Bh2000PreviewObjects.size()); ++i)
+                    Bh2000PreviewObjects[i] = Object[i];
+                Bh2000PreviewSaved = true;
+                InitBh2000PreviewGame();
+            }
+            if (input.Key == ' ')
+            {
+                Bh2000PreviewWeapon ^= 1;
+                Bh2000PreviewCooldown = 0;
+            }
+            if (input.ButtonEvent == Bh2ButtonEvent::Down) mousestate = 1;
+            else if (input.ButtonEvent == Bh2ButtonEvent::Up) mousestate = 0;
+            if (DirectMouseAim)
+            {
+                cameray = std::fmod(cameray - input.AimDeltaX * 0.1f, 360.0f);
+                camerax += input.AimDeltaY * 0.1f * (float)((minvert == 0) ? 1 : (-1));
+            }
+            else
+            {
+                mousex = std::clamp(input.CursorX - 320, -320, 319);
+                mousey = std::clamp(input.CursorY - 240, -240, 239);
+                const float dx = static_cast<float>(mousex - mousexold);
+                const float dy = static_cast<float>(mousey - mouseyold);
+                mousexold = mousex;
+                mouseyold = mousey;
+                fmousex = static_cast<float>(mousex);
+                fmousedeltay = dy;
+                cameray -= fmousex * mscalex;
+                if (minvert == 0) camerax -= dy * 0.2f;
+                else camerax += dy * 0.2f;
+            }
+            camerax = std::clamp(camerax, -25.0f, 80.0f);
+            if (cameray < 0.0f) cameray += 360.0f;
+            if (cameray > 360.0f) cameray -= 360.0f;
+
+            UpdateBh2000PreviewGame();
+            if (Bh2000PreviewCooldown > 0) --Bh2000PreviewCooldown;
+            if (Bh2000PreviewFlash > 0) --Bh2000PreviewFlash;
+            if (Running && mousestate != 0 && Bh2000PreviewCooldown == 0)
+            {
+                if (Bh2000PreviewWeapon == 0)
+                {
+                    if (bullets > 0)
+                    {
+                        --bullets;
+                        Bh2000PreviewCooldown = 3;
+                        Bh2000PreviewFlash = 3;
+                        ++Bh2000PreviewShots;
+                        ResolveBh2000PreviewShot();
+                    }
+                }
+                else if (rounds > 0)
+                {
+                    --rounds;
+                    Bh2000PreviewCooldown = 20;
+                    Bh2000PreviewFlash = 5;
+                    ++Bh2000PreviewShots;
+                    ResolveBh2000PreviewShot();
+                }
+            }
+
+            for (int i = 0; i <= 7; ++i)
+            {
+                Object[i] = Bh2000PreviewObjects[i];
+                Object[i].Visible = 1;
+            }
+            for (int i = 8; i < 536; ++i) Object[i].Visible = 0;
+            for (int idx : {8, 9, 10, 142, 143})
+                Object[idx] = Bh2000PreviewObjects[idx];
+
+            if (Bh2000PreviewWeapon == 0)
+            {
+                Object[8].Visible = Object[9].Visible = Object[10].Visible = 1;
+                Object[142].Visible = Object[143].Visible = 0;
+                // The mount follows the camera exactly like BH2002's Object19;
+                // LeftGun/RightGun inherit its transform via Link 8.
+                Object[8].RotateX = camerax;
+                Object[8].RotateY = cameray;
+                resetobjectmatrix(8);
+                rotatex(8);
+                rotatey(8);
+                concatmatrix(8, 9);
+                concatmatrix(8, 10);
+            }
+            else
+            {
+                Object[8].Visible = Object[9].Visible = Object[10].Visible = 0;
+                // CanonMount142 is Visible 0 in Beachhead.3D and is only the
+                // transform parent of the visible Canon143 mesh.
+                Object[142].Visible = 0;
+                Object[143].Visible = 1;
+                Object[142].RotateX = camerax;
+                Object[142].RotateY = cameray;
+                resetobjectmatrix(142);
+                rotatex(142);
+                rotatey(142);
+                concatmatrix(142, 143);
+            }
+            ApplyBh2000PreviewUnits();
+
+            resetviewmatrix();
+            setviewmatrix();
+            ConcatenateViewMatrix();
+            Render();
+            Running = (gamestatus == 3);
+            Level = level;
+            Paused = false;
+            return;
+        }
         if (input.Key != '\0')
         {
             HandleKey(input.Key);
@@ -11629,7 +11772,7 @@ void Bh2Engine::ApplyPortSettings(int newMousemode, int newMinvert, int newSound
 
 void Bh2Engine::ReadIn(const Bh2StartSettings& s)
     {
-        level = std::max(1, s.Level);
+        level = Bh2000Assets ? std::max(0, s.Level) : std::max(1, s.Level);
         windowsize = s.WindowSize;
         mousemode = (s.MouseMode ? 1 : 0);
         minvert = (s.InvertMouse ? 1 : 0);

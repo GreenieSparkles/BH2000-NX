@@ -191,7 +191,9 @@ static void MakeOrtho(float l, float r, float b, float t, float n, float f, floa
 
 static void MakeProj(float w, float h, float* m) {
     const float nearZ = 10.0f;
-    const float farZ = 64000.0f;
+    // BH2000's original Barge spawn Z is -85000..-89129, so the shared
+    // projection needs a far plane beyond that for the BH2000 path.
+    const float farZ = 200000.0f;
     std::memset(m, 0, 16 * sizeof(float));
     m[0] = 2.0f;
     m[5] = w / (h * 0.5f);
@@ -497,8 +499,15 @@ void GlesRenderer::EmitObjectGeometry(bh2::core::Bh2Engine& engine, const bh2::c
 
     bool useTex = (d.State.Mode != 0);
     int lightMode = 0;
-    if (d.Class == bh2::core::Bh2PolyClass::SmoothL ||
-        d.Class == bh2::core::Bh2PolyClass::TexturedL) {
+    // BH2002's Geometry.3D defines scene lights and per-object LightMask
+    // values. BH2000's Beachhead.3D has no Light*/LightMask commands at all;
+    // its textures already carry the baked shading. Feeding TexturedL into
+    // the BH2002 light path therefore rendered most of the scene at 14%
+    // ambient (near-black). Keep the original BH2000 look full-bright until
+    // its lighting model is recovered.
+    if (!engine.Bh2000Assets &&
+        (d.Class == bh2::core::Bh2PolyClass::SmoothL ||
+         d.Class == bh2::core::Bh2PolyClass::TexturedL)) {
         lightMode = 1;
     } else if (d.Class == bh2::core::Bh2PolyClass::Reflected) {
         lightMode = 2;
@@ -628,7 +637,11 @@ void GlesRenderer::DrawHud(bh2::core::Bh2Engine& engine) {
     m_2dH = static_cast<float>(engine.windowheight > 0 ? engine.windowheight : 480);
 
     uint32_t iconTex = 0;
-    if (engine.Texture[19].txtrsurf > 0) {
+    // BH2002 uses texture slot 19 for the HUD icon atlas. In BH2000 slot 19
+    // is Phantom256x512.RGB (aircraft skin), so using it as an icon sheet
+    // would draw an aircraft as HUD icons. Banner labels are still drawn
+    // from text without iconTex; skip only the bitmap icons for BH2000.
+    if (!engine.Bh2000Assets && engine.Texture[19].txtrsurf > 0) {
         iconTex = EnsureSurfaceTexture(engine, engine.Texture[19].txtrsurf, false);
     }
 
@@ -854,7 +867,7 @@ void GlesRenderer::DrawRadar(bh2::core::Bh2Engine& engine, float timeSec) {
 }
 
 void GlesRenderer::DrawWorldTriangles(const std::vector<float>& verts, uint32_t tex,
-                                      bool useTex, const float* mvp) {
+                                      bool useTex, const float* mvp, int shadeMode) {
     if (verts.empty()) return;
     glUseProgram(m_prog3d);
     float model[16];
@@ -865,7 +878,7 @@ void GlesRenderer::DrawWorldTriangles(const std::vector<float>& verts, uint32_t 
     glUniform3f(m_uAmbient, 1.0f, 1.0f, 1.0f);
     glDisable(GL_CULL_FACE);
     m_verts3d.assign(verts.begin(), verts.end());
-    Flush3d(0, true, true, 0, tex, useTex, 0);
+    Flush3d(0, true, true, 0, tex, useTex, shadeMode);
 }
 
 void GlesRenderer::RenderGame(bh2::core::Bh2Engine& engine,
@@ -889,6 +902,7 @@ void GlesRenderer::RenderGame(bh2::core::Bh2Engine& engine,
     glUniform4f(m_uBaseColor, 1.0f, 1.0f, 1.0f, 1.0f);
 
     float amb = (engine.daytime != 0) ? 0.36f : 0.14f;
+    if (engine.Bh2000Assets) amb = 0.85f; // makes reflected guns bright too
     glUniform3f(m_uAmbient, amb, amb, amb);
 
     // Upload 8 lights

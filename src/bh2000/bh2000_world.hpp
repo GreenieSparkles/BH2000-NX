@@ -1,5 +1,6 @@
 #pragma once
 
+#include <map>
 #include <string>
 #include <vector>
 
@@ -13,6 +14,11 @@ struct WorldBatch {
 struct WorldData {
     std::vector<WorldBatch> staticBatches; // Sky, NewTerrain, MyBunker (world coordinates)
     std::vector<WorldBatch> bargeBatches;  // Barge1A in local coordinates (moved by game)
+    std::vector<WorldBatch> gunMgBatches;    // Gun Mount, local coords (first-person overlay)
+    std::vector<WorldBatch> gunCannonBatches; // Canon, local coords (first-person overlay)
+    // Level_00 unit types: Barge, Tank, APC, Bomber, Jet, Helicopter1,
+    // Helicopter2, C130.  All are local-coordinate model templates.
+    std::map<std::string, std::vector<WorldBatch>> unitBatches;
 };
 
 // Parse BH2000's Beachhead.3D with the BeachLattice model parser and build

@@ -2,10 +2,11 @@
 
 ## Requirements
 
-- Windows + WSL2 (the current authoring environment) or Linux
+- Windows + WSL2 (the current authoring environment) or Linux for the Switch build
 - devkitPro installed at `/opt/devkitpro`
 - devkitA64, libnx, switch-tools, EGL/GLES2 port libraries (switch-mesa / libdrm_nouveau)
 - bash
+- Optional native regression: Visual Studio 2022 Build Tools (MSVC x64) with the C++ workload
 
 ## Build the NRO
 
@@ -38,13 +39,33 @@ DKP=/opt/devkitpro
 
 The older `build_switch.py` / `build_nsp.py` files from BH2002-NX are not included in this repository; they target the full BH2002 engine and old NRO/NSP metadata.
 
-## Native probes (optional)
+## Native regression (optional)
 
-Native C++ probes can be compiled with a host compiler. They take game data paths on the command line.
+The current regression covers the BH2000 data reader, visibility/Revive tick scheduling,
+Barge movement and companion slots, RotateInc animation, preview firing/score and the
+victory transition. It takes the BH2000 PC data root as its argument and does not need
+the original executable.
+
+On Windows with Visual Studio 2022 Build Tools installed at the default location:
+
+```bat
+tools\build_native_tests_msvc.cmd
+tools\bh2_engine_bh2000_render_regression.exe <path-to-BH2000-PC-data-root>
+```
+
+The expected final line is `PASS: BH2000 geometry conversion feeds Bh2Engine Render()`.
+The build script keeps the Visual Studio `vcvars64.bat` path hard-coded; edit that one
+path if your Build Tools are installed elsewhere. Native test outputs and executables are
+ignored build artefacts and must not be committed.
+
+Other source probes in `tools/`:
 
 - `tools/bh2000_level_probe.cpp` — parse all 61 Level files.
-- `tools/world_loader_test.cpp` — build the static/barge triangle batches and print counts.
-- `tools/decode_tex_test.cpp` — decode one TMAP8/RMAP8/RGB texture to a PNG via `TexParser`.
+- `tools/bh2_level_compat_probe.cpp` — check the BH2000 `ReadGroup` object bases across 61 levels.
+- `tools/bh2_engine_bh2000_init_probe.cpp` — inspect BH2000 geometry/texture initialisation.
+- `tools/bh2_engine_bh2000_render_probe.cpp` — print per-object draw/probe diagnostics.
+- `tools/world_loader_test.cpp` — legacy triangle-batch probe.
+- `tools/decode_tex_test.cpp` — decode one TMAP8/RMAP8/RGB texture to PNG via `TexParser`.
 - `tools/probe_model.cpp` — print Beachhead.3D model/texture inventory.
 
 The vendored `BeachLattice` sources are self-contained standard C++17 (except the `.u8string()` -> `.string()` C++20 compatibility change).
@@ -56,5 +77,6 @@ The build does not embed BH2000 data. Set up the SD-card tree described in [GAME
 ## Known build notes
 
 - The BH2002-NX engine sources produce many harmless arithmetic warnings; they are not treated as errors.
-- The current main does not initialize the BH2002 engine, but its code is linked because the shared `GlesRenderer` contains methods that reference it.
+- The current entry point does initialize a `Bh2Engine` instance for the `Level_00` preview (`main_bh2000_poc.cpp`, page 6). The older page 5 legacy slice remains as a comparison path.
+- The shared `GlesRenderer` still references `Bh2Engine` declarations, so the engine sources are linked for both entry paths.
 - No NRO icon/metadata workflow is maintained here; the current build has no icon.

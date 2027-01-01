@@ -121,6 +121,61 @@ void SwitchAudio::PlayUiSfx(int index) {
     b.playing = true;
 }
 
+int SwitchAudio::LoadWavSfx(const std::string& relPath, float volume) {
+    std::vector<uint8_t> d;
+    if (!bh2::fs::ReadAllBytes(relPath, d) || d.size() < 44) return -1;
+    if (std::memcmp(d.data(), "RIFF", 4) != 0 || std::memcmp(d.data() + 8, "WAVE", 4) != 0) return -1;
+    int fmt = 0, channels = 0, rate = 0, bits = 0, dataOff = -1, dataLen = 0;
+    size_t pos = 12;
+    while (pos + 8 <= d.size()) {
+        const uint8_t* id = d.data() + pos;
+        const int sz = ReadI32LE(d.data() + pos + 4);
+        if (sz < 0) break;
+        if (std::memcmp(id, "fmt ", 4) == 0 && pos + 8 + 16 <= d.size()) {
+            fmt = d[pos + 8] | (d[pos + 9] << 8);
+            channels = d[pos + 10] | (d[pos + 11] << 8);
+            rate = ReadI32LE(d.data() + pos + 12);
+            bits = d[pos + 22] | (d[pos + 23] << 8);
+        } else if (std::memcmp(id, "data", 4) == 0) {
+            dataOff = static_cast<int>(pos + 8);
+            dataLen = sz;
+            break;
+        }
+        pos += 8 + static_cast<size_t>((sz + 1) & ~1);
+    }
+    if (fmt != 1 || channels < 1 || channels > 2 || rate <= 0 || (bits != 8 && bits != 16) ||
+        dataOff < 0 || dataLen <= 0 || static_cast<size_t>(dataOff) + dataLen > d.size())
+        return -1;
+    const int bytesPerSample = bits / 8;
+    const int frames = dataLen / (bytesPerSample * channels);
+    if (frames <= 0) return -1;
+    const double ratio = static_cast<double>(kSampleRate) / static_cast<double>(rate);
+    const size_t outLen = static_cast<size_t>(static_cast<double>(frames) * ratio);
+    Buffer b;
+    b.samples.resize(outLen);
+    b.volume = std::clamp(volume, 0.0f, 1.0f);
+    for (size_t j = 0; j < outLen; ++j) {
+        const size_t srcFrame = std::min(static_cast<size_t>(static_cast<double>(j) / ratio),
+                                         static_cast<size_t>(frames - 1));
+        float s = 0.0f;
+        for (int c = 0; c < channels; ++c) {
+            const size_t p = static_cast<size_t>(dataOff) +
+                             (srcFrame * channels + c) * bytesPerSample;
+            if (bits == 8) {
+                s += (static_cast<float>(d[p]) - 128.0f) / 128.0f;
+            } else {
+                const int16_t raw = static_cast<int16_t>(
+                    static_cast<uint16_t>(d[p]) | (static_cast<uint16_t>(d[p + 1]) << 8));
+                s += static_cast<float>(raw) / 32768.0f;
+            }
+        }
+        s /= static_cast<float>(channels);
+        b.samples[j] = static_cast<int16_t>(std::clamp(s * 32767.0f, -32767.0f, 32767.0f));
+    }
+    m_uiBank.push_back(std::move(b));
+    return static_cast<int>(m_uiBank.size()) - 1;
+}
+
 void SwitchAudio::Bind(const bh2::core::Bh2Engine& engine) {
     StopAll();
     for (int i = 0; i < 68; ++i) {

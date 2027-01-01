@@ -50,7 +50,8 @@ public:
 
     // Draw a pre-transformed triangle batch (12 floats/vertex: pos3, nrm3, uv2, rgba4)
     // using the existing GLES2 3D shader. Used by BH2000-NX's own world renderer.
-    void DrawWorldTriangles(const std::vector<float>& verts, uint32_t tex, bool useTex, const float* mvp);
+    void DrawWorldTriangles(const std::vector<float>& verts, uint32_t tex, bool useTex,
+                            const float* mvp, int shadeMode = 0);
 
     void EndFrame();
 

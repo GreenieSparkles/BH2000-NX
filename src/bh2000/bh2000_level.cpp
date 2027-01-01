@@ -135,4 +135,54 @@ bool ParseLevel(const std::vector<std::uint8_t>& bytes, const std::string& name,
     return true;
 }
 
+bool BuildLevelPlan(const LevelFile& file, LevelPlan& out, std::string& error) {
+    out = LevelPlan{};
+    error.clear();
+    int group = -1;
+    std::string currentType;
+    bool haveObject = false;
+    for (const LevelCommand& c : file.commands) {
+        if (c.name == "Ammo" && !c.args.empty()) {
+            out.ammo = c.args[0];
+            if (c.args.size() >= 2) out.ammoShells = c.args[1];
+            if (c.args.size() >= 3) out.ammoMissiles = c.args[2];
+        }
+        else if (c.name == "Time" && !c.args.empty()) out.time = c.args[0];
+        else if (c.name == "Aggression") {
+            for (std::size_t i = 0; i < 4 && i < c.args.size(); ++i) out.aggression[i] = c.args[i];
+        } else if (c.name == "Artillery" && !c.args.empty()) out.artillery = c.args[0];
+        else if (c.name == "Object") {
+            currentType = c.objectType;
+            haveObject = true;
+            ++group;
+            LevelEntity e;
+            e.objectType = currentType;
+            e.objectGroup = group;
+            out.entities.push_back(e);
+        } else if (c.name == "ObjectInc") {
+            if (!haveObject) {
+                error = "ObjectInc before Object";
+                return false;
+            }
+            LevelEntity e;
+            e.objectType = currentType;
+            e.objectGroup = group;
+            out.entities.push_back(e);
+        } else if (c.name == "Visible" || c.name == "Delay" || c.name == "Revive") {
+            if (out.entities.empty()) continue;
+            LevelEntity& e = out.entities.back();
+            if (c.name == "Visible" && !c.args.empty()) e.visible = (c.args[0] != 0);
+            else if (c.name == "Delay" && !c.args.empty()) e.delay = c.args[0];
+            else if (c.name == "Revive" && !c.args.empty()) e.revive = (c.args[0] != 0);
+        } else if (c.name == "End") {
+            break;
+        }
+    }
+    if (out.entities.empty()) {
+        error = "level has no Object entries";
+        return false;
+    }
+    return true;
+}
+
 } // namespace bh2000

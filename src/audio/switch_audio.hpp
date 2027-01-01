@@ -23,6 +23,11 @@ public:
     bool LoadUiBank(const std::string& relPath);
     void PlayUiSfx(int index);
 
+    // Load a standalone PCM WAV (BH2000's 8-bit mono 22050 Hz files) and
+    // return its sfx slot, or -1 on failure.  Slots live in the same small
+    // post-mix bank as UI sfx and are played with PlayUiSfx().
+    int LoadWavSfx(const std::string& relPath, float volume = 0.8f);
+
     // Background FastTracker II (.xm) music playback (Menu.xm / preludio.xm)
     bool PlayMusic(const std::string& relPath, bool loop = true);
     void StopMusic();
